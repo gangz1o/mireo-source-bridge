@@ -1,6 +1,7 @@
 .env
 data/
 .wrangler/
+.edgeone/
 .dev.vars
 *.mireosource
 !cit-music.example.mireosource
