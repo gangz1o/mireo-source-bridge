@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 import React, { useEffect, useState } from "react";
 
+import { GITHUB_REPO_URL, GitHubIcon } from "../components/GitHubIcon";
 import { RUNTIME_LABELS, apiRequest } from "../lib/api";
 
 export function AuthView({
@@ -95,23 +96,37 @@ export function AuthView({
           </div>
         </div>
 
-        <div className="flex items-center gap-2.5">
-          <Sun
-            className={`h-4 w-4 shrink-0 ${theme === "light" ? "text-[var(--text)]" : "text-[var(--text-tertiary)]"}`}
-            strokeWidth={1.75}
-          />
-          <Switch
-            checked={theme === "dark"}
-            onChange={onToggleTheme}
-            aria-label="切换明暗主题"
-            className="group relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border border-[var(--border)] bg-[var(--surface-subtle)] transition-colors data-[checked]:bg-[var(--accent)]"
+        <div className="flex items-center gap-3.5">
+          <a
+            href={GITHUB_REPO_URL}
+            target="_blank"
+            rel="noreferrer"
+            title="GitHub 开源仓库 (gangz1o/mireo-source-bridge)"
+            aria-label="访问 GitHub 开源仓库"
+            className="inline-flex items-center gap-1.5 text-[12.5px] font-medium text-[var(--text-secondary)] transition hover:text-[var(--text)]"
           >
-            <span className="inline-block h-4 w-4 translate-x-1 rounded-full bg-[var(--surface)] shadow-sm transition group-data-[checked]:translate-x-6" />
-          </Switch>
-          <Moon
-            className={`h-4 w-4 shrink-0 ${theme === "dark" ? "text-[var(--text)]" : "text-[var(--text-tertiary)]"}`}
-            strokeWidth={1.75}
-          />
+            <GitHubIcon size={18} />
+            <span className="hidden sm:inline">GitHub</span>
+          </a>
+
+          <div className="flex items-center gap-2.5">
+            <Sun
+              className={`h-4 w-4 shrink-0 ${theme === "light" ? "text-[var(--text)]" : "text-[var(--text-tertiary)]"}`}
+              strokeWidth={1.75}
+            />
+            <Switch
+              checked={theme === "dark"}
+              onChange={onToggleTheme}
+              aria-label="切换明暗主题"
+              className="group relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border border-[var(--border)] bg-[var(--surface-subtle)] transition-colors data-[checked]:bg-[var(--accent)]"
+            >
+              <span className="inline-block h-4 w-4 translate-x-1 rounded-full bg-[var(--surface)] shadow-sm transition group-data-[checked]:translate-x-6" />
+            </Switch>
+            <Moon
+              className={`h-4 w-4 shrink-0 ${theme === "dark" ? "text-[var(--text)]" : "text-[var(--text-tertiary)]"}`}
+              strokeWidth={1.75}
+            />
+          </div>
         </div>
       </header>
 
@@ -231,7 +246,15 @@ export function AuthView({
           </form>
 
           <div className="mt-5 flex items-center justify-between border-t border-[var(--border)] pt-4 text-[11.5px] text-[var(--text-tertiary)]">
-            <span>Mireo Open Source API v1</span>
+            <a
+              href={GITHUB_REPO_URL}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1.5 text-[var(--text-secondary)] transition hover:text-[var(--text)]"
+            >
+              <GitHubIcon size={14} />
+              <span>gangz1o/mireo-source-bridge</span>
+            </a>
             <span>{runtimeLabel}</span>
           </div>
         </div>

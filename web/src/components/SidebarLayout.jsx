@@ -25,6 +25,7 @@ import {
 } from "lucide-react";
 import React, { Fragment, useState } from "react";
 
+import { GITHUB_REPO_URL, GitHubIcon } from "./GitHubIcon";
 import { RUNTIME_LABELS } from "../lib/api";
 
 export const NAV_ITEMS = [
@@ -170,6 +171,17 @@ function SidebarContent({
           </Switch>
         </div>
 
+        <a
+          href={GITHUB_REPO_URL}
+          target="_blank"
+          rel="noreferrer"
+          title="访问 GitHub 开源仓库"
+          className="flex w-full items-center gap-2.5 px-1 text-[12.5px] font-medium text-[var(--text-secondary)] transition hover:text-[var(--text)]"
+        >
+          <GitHubIcon size={16} />
+          <span className="truncate">GitHub 开源仓库</span>
+        </a>
+
         <Button
           type="button"
           onClick={onLogout}
@@ -311,6 +323,16 @@ export function SidebarLayout({
                 )}
                 <span>{copiedToken ? "已复制" : "复制 Token"}</span>
               </Button>
+              <a
+                href={GITHUB_REPO_URL}
+                target="_blank"
+                rel="noreferrer"
+                title="GitHub 开源仓库 (gangz1o/mireo-source-bridge)"
+                aria-label="访问 GitHub 开源仓库"
+                className="inline-flex items-center justify-center p-1.5 text-[var(--text-secondary)] transition hover:text-[var(--text)]"
+              >
+                <GitHubIcon size={19} />
+              </a>
             </div>
           </div>
         </header>
