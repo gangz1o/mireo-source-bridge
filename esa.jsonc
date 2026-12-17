@@ -1,0 +1,13 @@
+{
+  "name": "mireo-source-bridge",
+  "entry": "./esa/index.js",
+  "assets": {
+    "directory": "./public",
+    "notFoundStrategy": "singlePageApplication"
+  },
+  "edgeFunctionFirst": [
+    "/v1/*",
+    "/admin/api/*",
+    "/health"
+  ]
+}

@@ -1,0 +1,9 @@
+{
+  "schema": "mireo.source.v1",
+  "name": "CIT 聚合音源",
+  "baseURL": "https://your-domain-or-ip:8787",
+  "auth": {
+    "type": "bearer",
+    "token": "replace-with-your-mireo-token"
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "name": "mireo-source-bridge",
+  "version": "1.0.0",
+  "description": "Universal music source converter (LX Music .js scripts & generic HTTP APIs) to Mireo Open Source API v1 with built-in Web Console",
+  "type": "module",
+  "main": "src/server.mjs",
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "scripts": {
+    "start": "node src/server.mjs",
+    "emit-config": "node src/server.mjs --emit-config",
+    "cf:dev": "npx wrangler dev",
+    "cf:deploy": "npx wrangler deploy"
+  }
+}

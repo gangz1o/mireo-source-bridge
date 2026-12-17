@@ -1,0 +1,8 @@
+.env
+data/
+.wrangler/
+.dev.vars
+*.mireosource
+!cit-music.example.mireosource
+node_modules/
+.DS_Store
