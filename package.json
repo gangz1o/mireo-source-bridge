@@ -12,5 +12,8 @@
     "emit-config": "node src/server.mjs --emit-config",
     "cf:dev": "npx wrangler dev",
     "cf:deploy": "npx wrangler deploy"
+  },
+  "dependencies": {
+    "@edgeone/pages-blob": "^0.0.21"
   }
 }

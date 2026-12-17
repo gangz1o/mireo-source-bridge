@@ -12,20 +12,19 @@
 | 部署方式 | 国内直连体验 | 洛雪 `.js` 转换能力 | 持久化存储 | 适用人群 |
 |---|---|---|---|---|
 | **Docker / Node.js** | 极佳（自选国内/亚洲节点，免备案可直连 IP） | **完整 VM 沙箱**（兼容含加密/混淆的任意 `.js`） | 本地 `./data/config.json` | 有 NAS / 轻量服务器 / 1Panel 的用户（最稳最全） |
-| **腾讯云 EdgeOne Pages** | 优秀（国际版亚太优化免备案；国内版大陆节点需备案） | 零 `eval` 静态转换（完美支持 CIT 等标准 API 类 `.js`）+ 通用 HTTP 模板 | EdgeOne KV（变量名 `MIREO_KV`） | 零服务器、面向国内直连用户 |
+| **腾讯云 EdgeOne Makers** | 优秀（国际版亚太优化免备案；国内版大陆节点需备案） | 零 `eval` 静态转换（完美支持 CIT 等标准 API 类 `.js`）+ 通用 HTTP 模板 | **EdgeOne Blob（强一致、免审批自动创建）** | 零服务器、面向国内直连用户 |
 | **阿里云 ESA Pages** | 优秀（国内节点极多，大陆加速需域名备案） | 零 `eval` 静态转换 + 通用 HTTP 模板 | 阿里云 EdgeKV（命名空间 `mireo_kv`） | 已有阿里云备案域名 & ESA 套餐用户 |
 | **Cloudflare Workers** | 一般（建议绑定自定义域名） | 零 `eval` 静态转换 + 通用 HTTP 模板 | Cloudflare KV（自动置备 `MIREO_KV`） | 零配置免费海外一键部署 |
 
 ---
 
-## 方式一：腾讯云 EdgeOne Pages 部署
+## 方式一：腾讯云 EdgeOne Makers / Pages 一键部署（免审批、开箱即用）
 
-仓库已内置 [`edgeone.json`](./edgeone.json) 与 [`edge-functions/`](./edge-functions/) 路由（`/v1/*`、`/admin/api/*`、`/health`，前端静态页面直接托管 `./public`）。
+仓库已内置 [`edgeone.json`](./edgeone.json) 与 [`cloud-functions/`](./cloud-functions/) 云函数路由（`/v1/*`、`/admin/api/*`、`/health`，前端静态页面直接托管 `./public`），持久化使用 **EdgeOne Blob（`@edgeone/pages-blob`，强一致性）**，**首次访问自动创建存储空间，无需在控制台申请或手动绑定 KV**。
 
-1. 将仓库推送到 GitHub 后，点击上方 **Deploy with EdgeOne Pages** 按钮，或在 EdgeOne 控制台 → **Pages** → **导入 Git 仓库**（输出目录保持 `public`，构建命令留空）。
-2. 在 EdgeOne 控制台开通 **KV 存储** 并新建一个命名空间（例如 `mireo-kv`）。
-3. 进入该 Pages 项目的 **设置 → KV 存储绑定**，将刚创建的命名空间绑定到变量名 **`MIREO_KV`**，重新部署一次即可生效。
-4. 打开分配的域名，按向导设置管理员密码并粘贴你的 `.js` 链接即可使用。
+1. 点击上方 **Deploy with EdgeOne Pages** 按钮，或在 EdgeOne 控制台 → **Pages** → **导入 Git 仓库**（输出目录保持 `public`）。
+2. 部署完成后直接打开分配的域名，按向导设置管理员密码并粘贴你的 `.js` 链接即可使用！
+3. 正式接入觅乐（Mireo）客户端时，在项目控制台绑定你的自定义域名即可（避免预览链接的临时令牌过期）。
 
 ---
 
