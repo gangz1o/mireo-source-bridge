@@ -11,24 +11,46 @@ import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 
-import { fetchAndImportLxUrl, handleAdminRequest } from "./admin.mjs";
+import { fetchAndImportLxUrl, handleAdminRequest, readJsonBody } from "./admin.mjs";
 import { CONFIG, PLATFORM_ORDER } from "./config.mjs";
 import { kgProvider } from "./providers/kg.mjs";
 import { kwProvider } from "./providers/kw.mjs";
 import { txProvider } from "./providers/tx.mjs";
 import { wyProvider } from "./providers/wy.mjs";
 import { resolveActiveStream } from "./resolver.mjs";
+import { cacheTrackHints, getTrackHint, validatePlaybackEventPayload } from "./shared/stats.mjs";
 import {
   buildMireoConfig,
   getActiveChannels,
   getActiveSource,
   getStore,
   loadStore,
+  recordPlaybackEventInStore,
+  recordStreamPlayInStore,
   saveStore,
 } from "./store.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const PUBLIC_INDEX = path.resolve(__dirname, "../public/index.html");
+const PUBLIC_DIR = path.resolve(__dirname, "../public");
+const PUBLIC_INDEX = path.join(PUBLIC_DIR, "index.html");
+const trackHintCache = new Map();
+
+const STATIC_MIME_TYPES = {
+  ".html": "text/html; charset=utf-8",
+  ".js": "application/javascript; charset=utf-8",
+  ".mjs": "application/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".json": "application/json; charset=utf-8",
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".webp": "image/webp",
+  ".svg": "image/svg+xml",
+  ".ico": "image/x-icon",
+  ".woff": "font/woff",
+  ".woff2": "font/woff2",
+  ".txt": "text/plain; charset=utf-8",
+};
 
 const PROVIDERS = {
   wy: wyProvider,
@@ -109,7 +131,12 @@ function safeDecode(segment) {
 
 async function handleMireoV1(req, res, urlObj, pathname) {
   const method = (req.method || "GET").toUpperCase();
-  if (method !== "GET") {
+  const isPlaybackEventRoute = /^\/v1\/channels\/[^/]+\/playback\/events$/.test(pathname);
+  if (isPlaybackEventRoute) {
+    if (method !== "POST") {
+      return sendError(res, 405, "method_not_allowed", `Method ${method} is not supported.`);
+    }
+  } else if (method !== "GET") {
     return sendError(res, 405, "method_not_allowed", `Method ${method} is not supported.`);
   }
 
@@ -161,6 +188,7 @@ async function handleMireoV1(req, res, urlObj, pathname) {
     const page = parsePage(urlObj);
     if (page === null) return sendError(res, 400, "bad_request", '"page" must be an integer >= 1.');
     const data = await provider.searchTracks(q, page);
+    cacheTrackHints(trackHintCache, channel.id, data?.tracks);
     return sendJson(res, 200, data);
   }
 
@@ -179,7 +207,31 @@ async function handleMireoV1(req, res, urlObj, pathname) {
       );
     }
     const stream = await resolveActiveStream(channel.id, trackId, quality);
+    recordStreamPlayInStore({
+      channel: channel.id,
+      trackId,
+      quality: stream.quality || quality,
+      trackMeta: getTrackHint(trackHintCache, channel.id, trackId),
+    });
     return sendJson(res, 200, stream);
+  }
+
+  // L3: POST /v1/channels/{channelId}/playback/events (idempotent scrobble / nowPlaying)
+  if (method === "POST" && sub.length === 2 && sub[0] === "playback" && sub[1] === "events") {
+    if (!channel.capabilities.scrobble) {
+      return sendError(res, 404, "not_supported", "Scrobble capability is disabled for this channel.");
+    }
+    const body = await readJsonBody(req);
+    const validationError = validatePlaybackEventPayload(body);
+    if (validationError) {
+      return sendError(res, 400, "bad_request", validationError);
+    }
+    const ack = recordPlaybackEventInStore({
+      channel: channel.id,
+      payload: body,
+      trackMeta: getTrackHint(trackHintCache, channel.id, body.trackId),
+    });
+    return sendJson(res, 200, ack);
   }
 
   // L2: GET /v1/channels/{channelId}/tracks/{trackId}/lyrics
@@ -202,6 +254,7 @@ async function handleMireoV1(req, res, urlObj, pathname) {
     }
     const track = await provider.getTrack(trackId);
     if (!track) return sendError(res, 404, "not_found", "Track not found.");
+    cacheTrackHints(trackHintCache, channel.id, track);
     return sendJson(res, 200, track);
   }
 
@@ -227,6 +280,7 @@ async function handleMireoV1(req, res, urlObj, pathname) {
     if (!albumId || page === null) return sendError(res, 400, "bad_request", "Invalid parameters.");
     const data = await provider.getAlbumTracks(albumId, page);
     if (!data) return sendError(res, 404, "not_found", "Album not found.");
+    cacheTrackHints(trackHintCache, channel.id, data?.tracks);
     return sendJson(res, 200, data);
   }
 
@@ -252,6 +306,7 @@ async function handleMireoV1(req, res, urlObj, pathname) {
     if (!artistId || page === null) return sendError(res, 400, "bad_request", "Invalid parameters.");
     const data = await provider.getArtistTracks(artistId, page);
     if (!data) return sendError(res, 404, "not_found", "Artist not found.");
+    cacheTrackHints(trackHintCache, channel.id, data?.tracks);
     return sendJson(res, 200, data);
   }
 
@@ -289,6 +344,7 @@ async function handleMireoV1(req, res, urlObj, pathname) {
     const cursor = urlObj.searchParams.get("cursor") || null;
     const data = await provider.getPlaylistTracks(playlistId, cursor);
     if (!data) return sendError(res, 404, "not_found", "Playlist not found.");
+    cacheTrackHints(trackHintCache, channel.id, data?.tracks);
     return sendJson(res, 200, data);
   }
 
@@ -310,6 +366,7 @@ async function handleMireoV1(req, res, urlObj, pathname) {
     const cursor = urlObj.searchParams.get("cursor") || null;
     const data = await provider.getChartTracks(chartId, cursor);
     if (!data) return sendError(res, 404, "not_found", "Chart not found.");
+    cacheTrackHints(trackHintCache, channel.id, data?.tracks);
     return sendJson(res, 200, data);
   }
 
@@ -327,10 +384,61 @@ async function handleMireoV1(req, res, urlObj, pathname) {
     const cursor = urlObj.searchParams.get("cursor") || null;
     const data = await provider.discover(section, cursor);
     if (!data) return sendError(res, 404, "not_found", `Discovery section "${section}" not found.`);
+    cacheTrackHints(trackHintCache, channel.id, data?.tracks);
     return sendJson(res, 200, data);
   }
 
   return sendError(res, 404, "not_found", "Endpoint not found.");
+}
+
+function serveStaticAsset(req, res, pathname, method) {
+  let decodedPath;
+  try {
+    decodedPath = decodeURIComponent(pathname);
+  } catch {
+    return sendError(res, 400, "bad_request", "Invalid URL path.");
+  }
+
+  const isHtmlShellRoute = decodedPath === "/" || decodedPath === "/index.html" || decodedPath === "/admin";
+  let targetFile = null;
+
+  if (isHtmlShellRoute) {
+    targetFile = PUBLIC_INDEX;
+  } else {
+    const rel = decodedPath.replace(/^\/+/, "");
+    const resolved = path.resolve(PUBLIC_DIR, rel);
+    if (!resolved.startsWith(`${PUBLIC_DIR}${path.sep}`)) {
+      return sendError(res, 403, "forbidden", "Access denied.");
+    }
+    if (fs.existsSync(resolved) && fs.statSync(resolved).isFile()) {
+      targetFile = resolved;
+    } else if (!path.extname(rel) && fs.existsSync(PUBLIC_INDEX)) {
+      // SPA fallback for client routes without a file extension
+      targetFile = PUBLIC_INDEX;
+    }
+  }
+
+  if (!targetFile || !fs.existsSync(targetFile)) {
+    return sendError(res, 404, "not_found", "Static asset not found.");
+  }
+
+  const ext = path.extname(targetFile).toLowerCase();
+  const contentType = STATIC_MIME_TYPES[ext] || "application/octet-stream";
+  const isHashedAsset = targetFile.startsWith(path.join(PUBLIC_DIR, "assets") + path.sep);
+  const cacheControl =
+    ext === ".html"
+      ? "no-cache"
+      : isHashedAsset
+        ? "public, max-age=31536000, immutable"
+        : "public, max-age=86400";
+
+  const content = fs.readFileSync(targetFile);
+  res.writeHead(200, {
+    "Content-Type": contentType,
+    "Content-Length": content.length,
+    "Cache-Control": cacheControl,
+  });
+  return res.end(method === "HEAD" ? undefined : content);
 }
 
 async function handleRequest(req, res) {
@@ -359,18 +467,9 @@ async function handleRequest(req, res) {
     return handleAdminRequest(req, res, pathname, PROVIDERS, sendJson, sendError);
   }
 
-  // Web Console UI
-  if (method === "GET" && (pathname === "/" || pathname === "/index.html" || pathname === "/admin")) {
-    if (!fs.existsSync(PUBLIC_INDEX)) {
-      return sendError(res, 404, "not_found", "Web UI file missing.");
-    }
-    const html = fs.readFileSync(PUBLIC_INDEX);
-    res.writeHead(200, {
-      "Content-Type": "text/html; charset=utf-8",
-      "Content-Length": html.length,
-      "Cache-Control": "no-cache",
-    });
-    return res.end(html);
+  // Web Console UI & Static Assets from ./public
+  if (method === "GET" || method === "HEAD") {
+    return serveStaticAsset(req, res, pathname, method);
   }
 
   return sendError(res, 404, "not_found", "Route not found.");

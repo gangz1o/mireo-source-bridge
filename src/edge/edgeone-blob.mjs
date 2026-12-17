@@ -71,7 +71,7 @@ export async function handleEdgeOneCloud(context) {
       });
       return normalized;
     },
-    async put(key, value) {
+    async put(key, value, options) {
       const strVal = String(value);
       await store.set(`${key}.json`, strVal);
       stateCache.set(`${storeName}:${key}`, {
@@ -79,7 +79,9 @@ export async function handleEdgeOneCloud(context) {
         expiresAt: Date.now() + STATE_CACHE_TTL_MS,
       });
       // Clear metadata cache on config changes (e.g. switching sources/platforms)
-      metaCache.clear();
+      if (!options?.preserveMetaCache) {
+        metaCache.clear();
+      }
     },
   };
 

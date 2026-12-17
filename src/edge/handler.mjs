@@ -19,6 +19,17 @@ import {
   buildQualityCandidates,
   inferAudioFormat,
 } from "../shared/platforms.mjs";
+import {
+  DEFAULT_STATS_TIMEZONE,
+  buildStatsResponse,
+  cacheTrackHints,
+  ensureStats,
+  getTrackHint,
+  recordPlaybackEvent,
+  recordStreamPlay,
+  resetStats,
+  validatePlaybackEventPayload,
+} from "../shared/stats.mjs";
 
 const PROVIDERS = {
   wy: wyProvider,
@@ -31,6 +42,7 @@ const KV_STATE_KEY = "mireo_bridge_state_v1";
 const COOKIE_NAME = "mireo_bridge_session";
 const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const encoder = new TextEncoder();
+const trackHintCache = new Map();
 
 // ---------------------------------------------------------------------------
 // Web Crypto Helpers
@@ -156,7 +168,7 @@ async function verifySessionCookie(request, state) {
 // Platform-Agnostic KV Persistence
 // ---------------------------------------------------------------------------
 
-async function loadState(kv, envVars, requestOrigin, runtimeName) {
+async function loadState(kv, envVars, requestOrigin, runtimeName, statsTimeZone = DEFAULT_STATS_TIMEZONE) {
   if (!kv) {
     throw Object.assign(
       new Error(`未配置或未绑定边缘 KV 存储（当前运行环境：${runtimeName}），请按 README 绑定 KV 后重试。`),
@@ -167,7 +179,7 @@ async function loadState(kv, envVars, requestOrigin, runtimeName) {
   if (raw) {
     try {
       const parsed = JSON.parse(raw);
-      return {
+      const loaded = {
         schemaVersion: 1,
         adminPasswordHash: parsed.adminPasswordHash ?? null,
         sessionSecret: parsed.sessionSecret || randomHex(32),
@@ -185,7 +197,10 @@ async function loadState(kv, envVars, requestOrigin, runtimeName) {
         },
         activeSourceId: parsed.activeSourceId ?? null,
         sources: Array.isArray(parsed.sources) ? parsed.sources : [],
+        stats: parsed.stats ?? null,
       };
+      ensureStats(loaded, statsTimeZone);
+      return loaded;
     } catch {
       // fall through to fresh state
     }
@@ -208,13 +223,14 @@ async function loadState(kv, envVars, requestOrigin, runtimeName) {
     activeSourceId: null,
     sources: [],
   };
+  ensureStats(initial, statsTimeZone);
 
   await saveState(kv, initial);
   return initial;
 }
 
-async function saveState(kv, state) {
-  await kv.put(KV_STATE_KEY, JSON.stringify(state));
+async function saveState(kv, state, options = undefined) {
+  await kv.put(KV_STATE_KEY, JSON.stringify(state), options);
 }
 
 function getActiveSource(state) {
@@ -356,9 +372,15 @@ async function resolveStream(state, source, platform, trackId, requestedQuality)
 // Mireo Open Source API v1 Router
 // ---------------------------------------------------------------------------
 
-async function handleMireoV1(request, urlObj, pathname, state) {
-  if (request.method !== "GET") {
-    return errorRes(405, "method_not_allowed", `Method ${request.method} is not supported.`);
+async function handleMireoV1(request, urlObj, pathname, kv, state, statsTimeZone) {
+  const method = request.method.toUpperCase();
+  const isPlaybackEventRoute = /^\/v1\/channels\/[^/]+\/playback\/events$/.test(pathname);
+  if (isPlaybackEventRoute) {
+    if (method !== "POST") {
+      return errorRes(405, "method_not_allowed", `Method ${method} is not supported.`);
+    }
+  } else if (method !== "GET") {
+    return errorRes(405, "method_not_allowed", `Method ${method} is not supported.`);
   }
 
   const authHeader = request.headers.get("authorization") || "";
@@ -407,7 +429,9 @@ async function handleMireoV1(request, urlObj, pathname, state) {
     if (!q) return errorRes(400, "bad_request", 'Query parameter "q" is required.');
     const page = parsePage(urlObj);
     if (page === null) return errorRes(400, "bad_request", '"page" must be an integer >= 1.');
-    return jsonRes(200, await provider.searchTracks(q, page));
+    const data = await provider.searchTracks(q, page);
+    cacheTrackHints(trackHintCache, channel.id, data?.tracks);
+    return jsonRes(200, data);
   }
 
   if (sub.length === 3 && sub[0] === "tracks" && sub[2] === "stream") {
@@ -418,7 +442,42 @@ async function handleMireoV1(request, urlObj, pathname, state) {
     if (!channel.qualities.includes(quality)) {
       return errorRes(400, "invalid_quality", `Unsupported quality "${quality}" for channel "${channel.id}".`);
     }
-    return jsonRes(200, await resolveStream(state, activeSource, channel.id, trackId, quality));
+    const stream = await resolveStream(state, activeSource, channel.id, trackId, quality);
+    recordStreamPlay(state, {
+      channel: channel.id,
+      trackId,
+      quality: stream.quality || quality,
+      trackMeta: getTrackHint(trackHintCache, channel.id, trackId),
+      timeZone: statsTimeZone,
+    });
+    await saveState(kv, state, { preserveMetaCache: true });
+    return jsonRes(200, stream);
+  }
+
+  if (method === "POST" && sub.length === 2 && sub[0] === "playback" && sub[1] === "events") {
+    if (!channel.capabilities.scrobble) {
+      return errorRes(404, "not_supported", "Scrobble capability is disabled for this channel.");
+    }
+    let body;
+    try {
+      body = await request.json();
+    } catch {
+      return errorRes(400, "bad_request", "Request body must be valid JSON.");
+    }
+    const validationError = validatePlaybackEventPayload(body);
+    if (validationError) {
+      return errorRes(400, "bad_request", validationError);
+    }
+    const result = recordPlaybackEvent(state, {
+      channel: channel.id,
+      payload: body,
+      trackMeta: getTrackHint(trackHintCache, channel.id, body.trackId),
+      timeZone: statsTimeZone,
+    });
+    if (result.changed) {
+      await saveState(kv, state, { preserveMetaCache: true });
+    }
+    return jsonRes(200, { accepted: result.accepted, deduplicated: result.deduplicated });
   }
 
   if (sub.length === 3 && sub[0] === "tracks" && sub[2] === "lyrics") {
@@ -436,6 +495,7 @@ async function handleMireoV1(request, urlObj, pathname, state) {
     const trackId = safeDecode(sub[1]);
     if (!trackId || !provider.getTrack) return errorRes(404, "not_found", "Track not found.");
     const track = await provider.getTrack(trackId);
+    if (track) cacheTrackHints(trackHintCache, channel.id, track);
     return track ? jsonRes(200, track) : errorRes(404, "not_found", "Track not found.");
   }
 
@@ -456,6 +516,7 @@ async function handleMireoV1(request, urlObj, pathname, state) {
     const page = parsePage(urlObj);
     if (!albumId || page === null) return errorRes(400, "bad_request", "Invalid parameters.");
     const data = await provider.getAlbumTracks(albumId, page);
+    if (data) cacheTrackHints(trackHintCache, channel.id, data?.tracks);
     return data ? jsonRes(200, data) : errorRes(404, "not_found", "Album not found.");
   }
 
@@ -476,6 +537,7 @@ async function handleMireoV1(request, urlObj, pathname, state) {
     const page = parsePage(urlObj);
     if (!artistId || page === null) return errorRes(400, "bad_request", "Invalid parameters.");
     const data = await provider.getArtistTracks(artistId, page);
+    if (data) cacheTrackHints(trackHintCache, channel.id, data?.tracks);
     return data ? jsonRes(200, data) : errorRes(404, "not_found", "Artist not found.");
   }
   if (sub.length === 2 && sub[0] === "artists") {
@@ -504,6 +566,7 @@ async function handleMireoV1(request, urlObj, pathname, state) {
     const playlistId = safeDecode(sub[1]);
     if (!playlistId) return errorRes(400, "bad_request", "Invalid playlistId.");
     const data = await provider.getPlaylistTracks(playlistId, urlObj.searchParams.get("cursor") || null);
+    if (data) cacheTrackHints(trackHintCache, channel.id, data?.tracks);
     return data ? jsonRes(200, data) : errorRes(404, "not_found", "Playlist not found.");
   }
 
@@ -520,6 +583,7 @@ async function handleMireoV1(request, urlObj, pathname, state) {
     const chartId = safeDecode(sub[1]);
     if (!chartId) return errorRes(400, "bad_request", "Invalid chartId.");
     const data = await provider.getChartTracks(chartId, urlObj.searchParams.get("cursor") || null);
+    if (data) cacheTrackHints(trackHintCache, channel.id, data?.tracks);
     return data ? jsonRes(200, data) : errorRes(404, "not_found", "Chart not found.");
   }
 
@@ -534,6 +598,7 @@ async function handleMireoV1(request, urlObj, pathname, state) {
       return errorRes(404, "not_found", `Discovery section "${section}" not available.`);
     }
     const data = await provider.discover(section, urlObj.searchParams.get("cursor") || null);
+    if (data) cacheTrackHints(trackHintCache, channel.id, data?.tracks);
     return data ? jsonRes(200, data) : errorRes(404, "not_found", "Discovery section not found.");
   }
 
@@ -563,7 +628,7 @@ async function fetchRemoteScript(sourceUrl) {
   return text;
 }
 
-async function handleAdminApi(request, urlObj, pathname, kv, state, runtime) {
+async function handleAdminApi(request, urlObj, pathname, kv, state, runtime, statsTimeZone) {
   const method = request.method.toUpperCase();
   const isHttps = urlObj.protocol === "https:";
 
@@ -616,6 +681,18 @@ async function handleAdminApi(request, urlObj, pathname, kv, state, runtime) {
 
   if (!(await verifySessionCookie(request, state))) {
     return errorRes(401, "unauthorized", "请先登录管理后台。");
+  }
+
+  if (method === "GET" && pathname === "/admin/api/stats") {
+    const daysParam = urlObj.searchParams.get("days");
+    const days = daysParam ? Number(daysParam) : 30;
+    return jsonRes(200, buildStatsResponse(state, days, statsTimeZone));
+  }
+
+  if (method === "DELETE" && pathname === "/admin/api/stats") {
+    resetStats(state);
+    await saveState(kv, state, { preserveMetaCache: true });
+    return jsonRes(200, { ok: true });
   }
 
   if (method === "GET" && pathname === "/admin/api/state") {
@@ -953,10 +1030,11 @@ async function handleAdminApi(request, urlObj, pathname, kv, state, runtime) {
 export async function handleEdgeRequest(request, { runtime, kv, envVars = {}, serveStatic = null }) {
   const urlObj = new URL(request.url);
   const pathname = urlObj.pathname.replace(/\/+$/, "") || "/";
+  const statsTimeZone = envVars?.STATS_TIMEZONE || DEFAULT_STATS_TIMEZONE;
 
   try {
     if (request.method === "GET" && pathname === "/health") {
-      const state = await loadState(kv, envVars, urlObj.origin, runtime);
+      const state = await loadState(kv, envVars, urlObj.origin, runtime, statsTimeZone);
       const active = getActiveSource(state);
       return jsonRes(200, {
         status: "ok",
@@ -968,20 +1046,25 @@ export async function handleEdgeRequest(request, { runtime, kv, envVars = {}, se
     }
 
     if (pathname.startsWith("/v1/")) {
-      const state = await loadState(kv, envVars, urlObj.origin, runtime);
-      return await handleMireoV1(request, urlObj, pathname, state);
+      const state = await loadState(kv, envVars, urlObj.origin, runtime, statsTimeZone);
+      return await handleMireoV1(request, urlObj, pathname, kv, state, statsTimeZone);
     }
 
     if (pathname.startsWith("/admin/api/")) {
-      const state = await loadState(kv, envVars, urlObj.origin, runtime);
-      return await handleAdminApi(request, urlObj, pathname, kv, state, runtime);
+      const state = await loadState(kv, envVars, urlObj.origin, runtime, statsTimeZone);
+      return await handleAdminApi(request, urlObj, pathname, kv, state, runtime, statsTimeZone);
     }
 
-    if (request.method === "GET" && (pathname === "/" || pathname === "/index.html" || pathname === "/admin")) {
+    if (request.method === "GET" || request.method === "HEAD") {
       if (typeof serveStatic === "function") {
         return await serveStatic(request, urlObj);
       }
-      return errorRes(404, "not_found", "Static UI handler is not configured.");
+      if (pathname === "/admin") {
+        return Response.redirect(new URL("/", urlObj.origin).toString(), 302);
+      }
+      if (pathname === "/" || pathname === "/index.html") {
+        return errorRes(404, "not_found", "Static UI handler is not configured.");
+      }
     }
 
     return errorRes(404, "not_found", "Route not found.");

@@ -1,0 +1,93 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where([data-theme=dark], [data-theme=dark] *));
+
+:root,
+[data-theme="light"] {
+  --bg: #f7f7f4;
+  --surface: #ffffff;
+  --surface-subtle: #f1f1ec;
+  --surface-hover: #eaeae3;
+  --text: #141412;
+  --text-secondary: #56564f;
+  --text-tertiary: #87877f;
+  --border: #e5e5de;
+  --border-strong: #d4d4cc;
+  --accent: #32735b;
+  --accent-hover: #285d49;
+  --accent-fg: #ffffff;
+  --accent-soft: rgba(50, 115, 91, 0.1);
+  --ok: #1f7a4c;
+  --ok-soft: rgba(31, 122, 76, 0.1);
+  --err: #c43131;
+  --err-soft: rgba(196, 49, 49, 0.1);
+  --warn: #a16207;
+  --warn-soft: rgba(161, 98, 7, 0.1);
+  --code-bg: #f4f4ef;
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.04), 0 4px 16px rgba(0, 0, 0, 0.02);
+  --shadow-float: 0 10px 30px rgba(0, 0, 0, 0.12);
+}
+
+[data-theme="dark"] {
+  --bg: #0d0f11;
+  --surface: #14171b;
+  --surface-subtle: #1b1f25;
+  --surface-hover: #22272f;
+  --text: #ededeb;
+  --text-secondary: #a1a49e;
+  --text-tertiary: #70746e;
+  --border: rgba(255, 255, 255, 0.09);
+  --border-strong: rgba(255, 255, 255, 0.16);
+  --accent: #78c69b;
+  --accent-hover: #8fd3ad;
+  --accent-fg: #0c1813;
+  --accent-soft: rgba(120, 198, 155, 0.13);
+  --ok: #6ec49a;
+  --ok-soft: rgba(110, 196, 154, 0.14);
+  --err: #f87171;
+  --err-soft: rgba(248, 113, 113, 0.14);
+  --warn: #fbbf24;
+  --warn-soft: rgba(251, 191, 36, 0.14);
+  --code-bg: #101317;
+  --shadow-card: 0 2px 10px rgba(0, 0, 0, 0.25);
+  --shadow-float: 0 14px 36px rgba(0, 0, 0, 0.45);
+}
+
+@layer base {
+  * {
+    box-sizing: border-box;
+  }
+
+  html,
+  body {
+    margin: 0;
+    padding: 0;
+    min-height: 100%;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "PingFang SC", "Hiragino Sans GB", "Segoe UI", sans-serif;
+    font-size: 14px;
+    line-height: 1.55;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  code,
+  pre,
+  .font-mono {
+    font-family: "SF Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  }
+}
+
+/* Custom subtle scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: 9999px;
+}

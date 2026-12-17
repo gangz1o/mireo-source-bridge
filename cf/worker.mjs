@@ -18,7 +18,13 @@ export default {
       kv,
       envVars: env,
       serveStatic: env.ASSETS
-        ? (req, urlObj) => env.ASSETS.fetch(new Request(new URL("/", urlObj.origin), req))
+        ? (req, urlObj) => {
+            const p = urlObj.pathname.replace(/\/+$/, "") || "/";
+            if (p === "/" || p === "/index.html" || p === "/admin" || !/\.[a-z0-9]{1,8}$/i.test(p)) {
+              return env.ASSETS.fetch(new Request(new URL("/", urlObj.origin), req));
+            }
+            return env.ASSETS.fetch(req);
+          }
         : null,
     });
   },

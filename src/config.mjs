@@ -3,6 +3,10 @@ import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
 
+import { PLATFORM_ORDER, SUPPORTED_PLATFORMS } from "./shared/platforms.mjs";
+
+export { PLATFORM_ORDER, SUPPORTED_PLATFORMS };
+
 function loadDotEnv(filePath = path.resolve(process.cwd(), ".env")) {
   if (!fs.existsSync(filePath)) return;
   const content = fs.readFileSync(filePath, "utf8");
@@ -50,92 +54,8 @@ export const CONFIG = {
     .split(",")
     .map((s) => s.trim().toLowerCase())
     .filter(Boolean),
+  statsTimeZone: process.env.STATS_TIMEZONE || "Asia/Shanghai",
 };
-
-export const SUPPORTED_PLATFORMS = {
-  wy: {
-    id: "wy",
-    displayName: "网易云音乐",
-    defaultQualities: ["128k", "320k", "flac", "flac24bit", "hires", "atmos", "master"],
-    capabilities: {
-      search: true,
-      searchAlbums: true,
-      searchArtists: true,
-      searchPlaylists: true,
-      lyrics: true,
-      chorus: false,
-      discover: true,
-      charts: true,
-      radio: false,
-      writePlaylists: false,
-      syncFavorites: false,
-      scrobble: false,
-    },
-    discoverySections: ["hotSongs", "soaringSongs", "newSongs", "playlists", "newAlbums"],
-  },
-  tx: {
-    id: "tx",
-    displayName: "QQ 音乐",
-    defaultQualities: ["128k", "320k", "flac", "master"],
-    capabilities: {
-      search: true,
-      searchAlbums: true,
-      searchArtists: true,
-      searchPlaylists: true,
-      lyrics: true,
-      chorus: false,
-      discover: true,
-      charts: true,
-      radio: false,
-      writePlaylists: false,
-      syncFavorites: false,
-      scrobble: false,
-    },
-    discoverySections: ["hotSongs", "soaringSongs", "newSongs"],
-  },
-  kw: {
-    id: "kw",
-    displayName: "酷我音乐",
-    defaultQualities: ["128k", "320k", "flac"],
-    capabilities: {
-      search: true,
-      searchAlbums: true,
-      searchArtists: true,
-      searchPlaylists: true,
-      lyrics: true,
-      chorus: false,
-      discover: true,
-      charts: true,
-      radio: false,
-      writePlaylists: false,
-      syncFavorites: false,
-      scrobble: false,
-    },
-    discoverySections: ["hotSongs", "soaringSongs", "newSongs"],
-  },
-  kg: {
-    id: "kg",
-    displayName: "酷狗音乐",
-    defaultQualities: ["128k", "320k", "flac", "hires", "atmos", "master"],
-    capabilities: {
-      search: true,
-      searchAlbums: true,
-      searchArtists: false,
-      searchPlaylists: true,
-      lyrics: true,
-      chorus: false,
-      discover: true,
-      charts: true,
-      radio: false,
-      writePlaylists: false,
-      syncFavorites: false,
-      scrobble: false,
-    },
-    discoverySections: ["hotSongs", "soaringSongs", "newSongs"],
-  },
-};
-
-export const PLATFORM_ORDER = ["wy", "tx", "kw", "kg"];
 
 export function generateToken(prefix = "mireo_") {
   return `${prefix}${crypto.randomBytes(24).toString("hex")}`;

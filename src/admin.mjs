@@ -15,7 +15,9 @@ import {
   buildMireoDeepLink,
   getActiveChannels,
   getActiveSource,
+  getStatsInStore,
   getStore,
+  resetStatsInStore,
   sanitizeSourceForUi,
   saveStore,
 } from "./store.mjs";
@@ -67,7 +69,7 @@ function clearSessionCookie(res) {
   res.setHeader("Set-Cookie", `${COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`);
 }
 
-function readJsonBody(req) {
+export function readJsonBody(req) {
   return new Promise((resolve, reject) => {
     const chunks = [];
     let total = 0;
@@ -130,6 +132,7 @@ export async function handleAdminRequest(req, res, pathname, providers, sendJson
       initialized: Boolean(store.adminPasswordHash),
       authenticated: verifySessionCookie(req),
       hasSources: store.sources.length > 0,
+      runtime: "node-docker",
     });
   }
 
@@ -174,6 +177,20 @@ export async function handleAdminRequest(req, res, pathname, providers, sendJson
   // Require admin session for all remaining /admin/api/* routes
   if (!verifySessionCookie(req)) {
     return sendError(res, 401, "unauthorized", "请先登录管理后台。");
+  }
+
+  // GET /admin/api/stats
+  if (method === "GET" && pathname === "/admin/api/stats") {
+    const urlObj = new URL(req.url || pathname, "http://localhost");
+    const daysParam = urlObj.searchParams.get("days");
+    const days = daysParam ? Number(daysParam) : 30;
+    return sendJson(res, 200, getStatsInStore(days));
+  }
+
+  // DELETE /admin/api/stats
+  if (method === "DELETE" && pathname === "/admin/api/stats") {
+    resetStatsInStore();
+    return sendJson(res, 200, { ok: true });
   }
 
   // GET /admin/api/state

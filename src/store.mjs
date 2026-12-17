@@ -9,6 +9,13 @@ import {
   generateToken,
   hashPassword,
 } from "./config.mjs";
+import {
+  buildStatsResponse,
+  ensureStats,
+  recordPlaybackEvent,
+  recordStreamPlay,
+  resetStats,
+} from "./shared/stats.mjs";
 
 const STORE_FILE = path.join(CONFIG.dataDir, "config.json");
 
@@ -60,7 +67,7 @@ function createInitialState() {
     activeSourceId = cit.id;
   }
 
-  return {
+  const initial = {
     schemaVersion: 1,
     adminPasswordHash: CONFIG.adminPassword ? hashPassword(CONFIG.adminPassword) : null,
     sessionSecret: CONFIG.sessionSecret || crypto.randomBytes(32).toString("hex"),
@@ -77,6 +84,8 @@ function createInitialState() {
     activeSourceId,
     sources,
   };
+  ensureStats(initial, CONFIG.statsTimeZone);
+  return initial;
 }
 
 export function loadStore() {
@@ -101,7 +110,9 @@ export function loadStore() {
         },
         activeSourceId: parsed.activeSourceId ?? null,
         sources: Array.isArray(parsed.sources) ? parsed.sources : [],
+        stats: parsed.stats ?? null,
       };
+      ensureStats(state, CONFIG.statsTimeZone);
       if (CONFIG.adminPassword && !state.adminPasswordHash) {
         state.adminPasswordHash = hashPassword(CONFIG.adminPassword);
       }
@@ -223,4 +234,39 @@ export function sanitizeSourceForUi(src) {
     createdAt: src.createdAt,
     updatedAt: src.updatedAt,
   };
+}
+
+export function recordStreamPlayInStore({ channel, trackId, quality = null, trackMeta = null }) {
+  const s = getStore();
+  recordStreamPlay(s, {
+    channel,
+    trackId,
+    quality,
+    trackMeta,
+    timeZone: CONFIG.statsTimeZone,
+  });
+  saveStore();
+}
+
+export function recordPlaybackEventInStore({ channel, payload, trackMeta = null }) {
+  const s = getStore();
+  const result = recordPlaybackEvent(s, {
+    channel,
+    payload,
+    trackMeta,
+    timeZone: CONFIG.statsTimeZone,
+  });
+  if (result.changed) saveStore();
+  return { accepted: result.accepted, deduplicated: result.deduplicated };
+}
+
+export function getStatsInStore(days = 30) {
+  const s = getStore();
+  return buildStatsResponse(s, days, CONFIG.statsTimeZone);
+}
+
+export function resetStatsInStore() {
+  const s = getStore();
+  resetStats(s);
+  saveStore();
 }
